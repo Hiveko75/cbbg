@@ -15,7 +15,7 @@ permissions:
 
 env:
   TARGET_ID: 26.4-fabric
-  RELEASE_TAG: 1.5.1-pr131+26.4-hiveko.1
+  RELEASE_TAG: 1.5.0+26.4-hiveko.1
 
 jobs:
   build:
@@ -46,7 +46,8 @@ jobs:
           mkdir -p out
           find build -name 'candidate-build-outputs.json' -exec sh -c 'echo "== $1"; cat "$1"' _ {} \;
           find . -path ./gradle -prune -o -name '*.jar' -newer gradlew -print | grep -v -e '/gradle/wrapper/' -e '/.gradle/' | sort | tee jars.txt
-          grep -i cbbg jars.txt | grep -v -i -e sources -e '\-dev' -e javadoc -e '/test' -e '/tmp/' | xargs -r -I{} cp {} out/ || true
+          # the mod jar the build names as its artifact (it carries cbbg-lib inside)
+          python3 -c "import json;print(json.load(open('build/targets/$TARGET_ID/candidate-build-outputs.json'))['artifact']['path'])" | xargs -I{} cp {} out/
           ls -l out
           for j in out/*.jar; do echo "== $j"; unzip -p "$j" fabric.mod.json || true; done
 
