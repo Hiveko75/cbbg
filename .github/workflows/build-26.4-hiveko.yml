@@ -1,0 +1,67 @@
+# Hiveko's unofficial cbbg build for Minecraft 26.4 (Fabric), from pull request #131 (the author's own branch
+# with the 26.4 Fabric target), until cbbg publishes a 26.4 version. Started by hand only.
+name: Build 26.4 Fabric (Hiveko)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the jar as a pre-release of this fork
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  TARGET_ID: 26.4-fabric
+  RELEASE_TAG: 1.5.1-pr131+26.4-hiveko.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java 8 for utilities packaging
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: temurin
+      - name: Register Java 8 for Gradle toolchain discovery
+        run: |
+          mkdir -p "$HOME/.jdks"
+          ln -sfnT "$JAVA_HOME" "$HOME/.jdks/cbbg-java-8"
+      - name: Set up build Java 25
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build
+        run: ./gradlew --no-daemon "-Ptarget=$TARGET_ID" build --stacktrace
+
+      - name: Collect jars
+        run: |
+          mkdir -p out
+          find build -name '*.jar' -path "*$TARGET_ID*" | sort | tee jars.txt
+          grep -v -e sources -e dev -e javadoc -e test jars.txt | grep '/libs/' | xargs -r -I{} cp {} out/ || true
+          ls -l out
+          for j in out/*.jar; do echo "== $j"; unzip -p "$j" fabric.mod.json || true; done
+
+      - name: Upload jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: cbbg-26.4-fabric
+          path: out/*.jar
+          retention-days: 14
+
+      - name: Release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then echo "release $RELEASE_TAG exists"; exit 0; fi
+          gh release create "$RELEASE_TAG" out/*.jar --target "$GITHUB_SHA" --prerelease \
+            --title "cbbg for Minecraft 26.4 (Fabric, unofficial build ${RELEASE_TAG##*-})" \
+            --notes "Unofficial build of cbbg by qb20nh (MIT) for Minecraft 26.4, Fabric, from the author's own pull request #131 (qb20nh/cbbg), unchanged; made for the Vanilla Finest modpack until cbbg publishes its 26.4 version."
