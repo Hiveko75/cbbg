@@ -39,7 +39,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Build
-        run: ./gradlew --no-daemon "-Ptarget=$TARGET_ID" checkPackages candidateBuildOutputs -x :build-logic:test -x test --stacktrace
+        run: ./gradlew --no-daemon "-Ptarget=$TARGET_ID" checkPackages candidateBuildOutputs -x :build-logic:test --stacktrace
 
       - name: Collect jars
         run: |
