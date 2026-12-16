@@ -39,7 +39,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Build
-        run: ./gradlew --no-daemon "-Ptarget=$TARGET_ID" build --stacktrace
+        run: ./gradlew --no-daemon "-Ptarget=$TARGET_ID" assemble --stacktrace
 
       - name: Collect jars
         run: |
