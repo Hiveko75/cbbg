@@ -39,13 +39,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Build
-        run: ./gradlew --no-daemon "-Ptarget=$TARGET_ID" assemble --stacktrace
+        run: ./gradlew --no-daemon "-Ptarget=$TARGET_ID" checkPackages candidateBuildOutputs --stacktrace
 
       - name: Collect jars
         run: |
           mkdir -p out
-          find build -name '*.jar' -path "*$TARGET_ID*" | sort | tee jars.txt
-          grep -v -e sources -e dev -e javadoc -e test jars.txt | grep '/libs/' | xargs -r -I{} cp {} out/ || true
+          find build -name 'candidate-build-outputs.json' -exec sh -c 'echo "== $1"; cat "$1"' _ {} \;
+          find . -path ./gradle -prune -o -name '*.jar' -newer gradlew -print | grep -v -e '/gradle/wrapper/' -e '/.gradle/' | sort | tee jars.txt
+          grep -i cbbg jars.txt | grep -v -i -e sources -e '\-dev' -e javadoc -e '/test' -e '/tmp/' | xargs -r -I{} cp {} out/ || true
           ls -l out
           for j in out/*.jar; do echo "== $j"; unzip -p "$j" fabric.mod.json || true; done
 
