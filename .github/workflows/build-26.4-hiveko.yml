@@ -1,5 +1,7 @@
 # Hiveko's unofficial cbbg build for Minecraft 26.4 (Fabric), from pull request #131 (the author's own branch
 # with the 26.4 Fabric target), until cbbg publishes a 26.4 version. Started by hand only.
+# One change to the author's code: the final dither pass is skipped for a frame that another mod already
+# presents in 8 bit (render/DitherPresentation.isAlreadyEightBit, render/FloatAttachments.isMainColor).
 name: Build 26.4 Fabric (Hiveko)
 
 on:
@@ -63,7 +65,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then echo "release $RELEASE_TAG exists"; exit 0; fi
+          # This build was never published on Modrinth, so a new build replaces the release under the same tag.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release delete "$RELEASE_TAG" --cleanup-tag --yes
+            sleep 5
+          fi
           gh release create "$RELEASE_TAG" out/*.jar --target "$GITHUB_SHA" --prerelease \
             --title "cbbg for Minecraft 26.4 (Fabric, unofficial build ${RELEASE_TAG##*-})" \
-            --notes "Unofficial build of cbbg by qb20nh (MIT) for Minecraft 26.4, Fabric, from the author's own pull request #131 (qb20nh/cbbg), unchanged; made for the Vanilla Finest modpack until cbbg publishes its 26.4 version."
+            --notes "Unofficial build of cbbg by qb20nh (MIT) for Minecraft 26.4, Fabric, from the author's own pull request #131 (qb20nh/cbbg), with one change: when another mod presents an 8-bit picture of its own in place of the main picture (Salt's Anti Aliasing after FXAA in the Vanilla Finest build), cbbg's final dither pass is skipped for that frame (upstream request: qb20nh/cbbg#132). Made for the Vanilla Finest modpack until cbbg publishes its 26.4 version."

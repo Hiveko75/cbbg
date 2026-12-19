@@ -23,12 +23,27 @@ public final class DitherPresentation {
   private DitherPresentation() {}
 
   public static GpuTextureView present(GpuTextureView input) {
+    if (isAlreadyEightBit(input)) return input;
     TextureTarget rendered = DitherController.render(true, () -> draw(input));
     return rendered == null ? input : Objects.requireNonNull(rendered.getColorTextureView());
   }
 
   public static @Nullable TextureTarget screenshot(GpuTextureView input) {
+    if (isAlreadyEightBit(input)) return null;
     return DitherController.render(false, () -> draw(input));
+  }
+
+  /**
+   * True for an RGBA8 picture that is not a main colour texture allocated by CBBG: another mod
+   * already rounded the frame to 8 bits (with its own dither) and shows that result in the main
+   * target's place. A further dither pass could only copy it, or add noise to it, so the picture is
+   * presented and captured as it is. The demo mode still draws, to keep its divider.
+   */
+  private static boolean isAlreadyEightBit(GpuTextureView input) {
+    var texture = input.texture();
+    return texture.getFormat() == GpuFormat.RGBA8_UNORM
+        && !FloatAttachments.isMainColor(texture)
+        && CbbgConfig.get().mode() != CbbgConfig.Mode.DEMO;
   }
 
   static boolean hasOverlay() {
@@ -74,7 +89,11 @@ public final class DitherPresentation {
 
   static boolean hasDetectedNoFloatFormats() {
     var color = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture();
-    return CbbgClient.isEnabled() && color != null && color.getFormat() == GpuFormat.RGBA8_UNORM;
+    // Only a texture allocated for the main target shows which format the device gave us.
+    return CbbgClient.isEnabled()
+        && color != null
+        && FloatAttachments.isMainColor(color)
+        && color.getFormat() == GpuFormat.RGBA8_UNORM;
   }
 
   static void close() {
