@@ -17,7 +17,7 @@ permissions:
 
 env:
   TARGET_ID: 26.4-fabric
-  RELEASE_TAG: 1.5.0+26.4-hiveko.1
+  RELEASE_TAG: 1.5.0+26.4-hiveko.2
 
 jobs:
   build:
@@ -65,7 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # This build was never published on Modrinth, so a new build replaces the release under the same tag.
+          # hiveko.2 is a test build under its own tag (hiveko.1 stays for the pack until this one is tested).
+          # A rebuild of the same tag replaces its release.
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release delete "$RELEASE_TAG" --cleanup-tag --yes
             sleep 5
