@@ -65,8 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # hiveko.2 is a test build under its own tag (hiveko.1 stays for the pack until this one is tested).
-          # A rebuild of the same tag replaces its release.
+          # hiveko.2 began as a test build under its own tag; Hiveko tested it on 26.4.1 (20 Dec) and the 26.4 pack
+          # uses it since then. A rebuild of the same tag replaces its release.
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release delete "$RELEASE_TAG" --cleanup-tag --yes
             sleep 5
