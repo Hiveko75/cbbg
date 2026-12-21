@@ -12,6 +12,7 @@ import com.qb20nh.cbbg.config.CbbgConfig.PixelFormat;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -53,8 +54,9 @@ public final class FloatPipelineWarmUp {
     discardPending();
     GpuFormat format = ENABLED ? mainFloatFormat() : null;
     if (format == null) return required;
+    long startNanos = System.nanoTime();
     List<PipelineCache.Key> variants = new ArrayList<>();
-    List<CompletableFuture<CompiledRenderPipeline>> compiled = new ArrayList<>();
+    List<CompletableFuture<Optional<CompiledRenderPipeline>>> compiled = new ArrayList<>();
     Set<PipelineCache.Key> seen = new HashSet<>(keys);
     CompletableFuture<List<CompiledRenderPipeline>> result = required;
     for (PipelineCache.Key key : keys) {
@@ -65,7 +67,7 @@ public final class FloatPipelineWarmUp {
       var future =
           builder
               .compilePipeline(key.pipeline(), subpass, shaderSource, background)
-              .thenApplyAsync(CompiledRenderPipeline.Pending::finishCompile, main);
+              .thenApplyAsync(stage -> Optional.ofNullable(stage.finishCompile()), main);
       variants.add(variant);
       compiled.add(future);
       result =
@@ -73,7 +75,7 @@ public final class FloatPipelineWarmUp {
               future.handle((ignoredPipeline, ignoredFailure) -> true),
               (pipelines, ignored) -> pipelines);
     }
-    if (!variants.isEmpty()) pending = new Batch(variants, compiled, System.nanoTime());
+    if (!variants.isEmpty()) pending = new Batch(variants, compiled, startNanos);
     return result;
   }
 
@@ -108,9 +110,10 @@ public final class FloatPipelineWarmUp {
   }
 
   private static @Nullable CompiledRenderPipeline finished(
-      CompletableFuture<CompiledRenderPipeline> future) {
-    // A pipeline that failed to compile finishes as null, the same as for the game's own.
-    return future.isDone() && !future.isCompletedExceptionally() ? future.join() : null;
+      CompletableFuture<Optional<CompiledRenderPipeline>> future) {
+    // finishCompile gives null for a pipeline that failed to compile, as for the game's own.
+    if (!future.isDone() || future.isCompletedExceptionally()) return null;
+    return future.join().orElse(null);
   }
 
   /** The format {@link FloatAttachments} gives a main colour texture now, or null for 8 bit. */
@@ -122,6 +125,6 @@ public final class FloatPipelineWarmUp {
 
   private record Batch(
       List<PipelineCache.Key> keys,
-      List<CompletableFuture<CompiledRenderPipeline>> compiled,
+      List<CompletableFuture<Optional<CompiledRenderPipeline>>> compiled,
       long startNanos) {}
 }
