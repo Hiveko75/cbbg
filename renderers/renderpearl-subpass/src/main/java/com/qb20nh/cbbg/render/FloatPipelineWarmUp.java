@@ -29,10 +29,10 @@ import org.jspecify.annotations.Nullable;
  * well, the same way and on the same executors, and the results go into the game's pipeline cache
  * before it comes into use.
  *
- * <p>The reload waits for the variants, so the work stays behind the loading screen. A variant that
- * fails is left out and is compiled on first use as before; it never fails the reload. Pipelines
- * the game does not compile at load are not covered. {@code -Dcbbg.floatPipelineWarmUp=false}
- * switches this off, to compare.
+ * <p>The reload waits for this work, so it stays behind the loading screen. Nothing here can fail
+ * the reload: a variant that cannot be scheduled or compiled is left out and is compiled on first
+ * use as before. Pipelines the game does not compile at load are not covered. {@code
+ * -Dcbbg.floatPipelineWarmUp=false} switches this off, to compare.
  */
 @NullMarked
 public final class FloatPipelineWarmUp {
@@ -51,45 +51,50 @@ public final class FloatPipelineWarmUp {
       List<PipelineCache.Key> keys,
       Executor background,
       Executor main) {
-    discardPending();
-    GpuFormat format = ENABLED ? mainFloatFormat() : null;
-    if (format == null) return required;
-    long startNanos = System.nanoTime();
-    List<PipelineCache.Key> variants = new ArrayList<>();
-    List<CompletableFuture<Optional<CompiledRenderPipeline>>> compiled = new ArrayList<>();
-    Set<PipelineCache.Key> seen = new HashSet<>(keys);
-    CompletableFuture<List<CompiledRenderPipeline>> result = required;
-    for (PipelineCache.Key key : keys) {
-      var subpass = FloatRenderPasses.floatSubpass(key.subpass(), format);
-      if (subpass == null) continue;
-      var variant = new PipelineCache.Key(key.pipeline(), subpass);
-      if (!seen.add(variant)) continue;
-      var future =
-          builder
-              .compilePipeline(key.pipeline(), subpass, shaderSource, background)
-              .thenApplyAsync(stage -> Optional.ofNullable(stage.finishCompile()), main);
-      variants.add(variant);
-      compiled.add(future);
-      result =
-          result.thenCombine(
-              future.handle((ignoredPipeline, ignoredFailure) -> true),
-              (pipelines, ignored) -> pipelines);
+    try {
+      discardPending();
+      GpuFormat format = ENABLED ? mainFloatFormat() : null;
+      if (format == null) return required;
+      Batch batch = new Batch(new ArrayList<>(), new ArrayList<>(), System.nanoTime());
+      pending = batch;
+      Set<PipelineCache.Key> seen = new HashSet<>(keys);
+      for (PipelineCache.Key key : keys) {
+        schedule(batch, floatKey(key, format), seen, builder, shaderSource, background, main);
+      }
+      CompletableFuture<List<CompiledRenderPipeline>> result = required;
+      for (var future : batch.compiled()) {
+        result =
+            result.thenCombine(
+                future.handle((ignoredPipeline, ignoredFailure) -> true),
+                (pipelines, ignored) -> pipelines);
+      }
+      return result;
+    } catch (RuntimeException | LinkageError failure) {
+      Cbbg.LOGGER.warn("Float pipeline warm-up skipped for this resource load", failure);
+      return required;
     }
-    if (!variants.isEmpty()) pending = new Batch(variants, compiled, startNanos);
-    return result;
   }
 
   /** Puts the finished variants into the cache the game is about to use. */
   public static void insertInto(PipelineCache cache) {
     Batch batch = pending;
     pending = null;
-    if (batch == null) return;
+    if (batch == null || batch.keys().isEmpty()) return;
     int inserted = 0;
     for (int i = 0; i < batch.keys().size(); i++) {
-      CompiledRenderPipeline pipeline = finished(batch.compiled().get(i));
-      if (pipeline == null) continue;
-      cache.insert(batch.keys().get(i), pipeline);
-      inserted++;
+      var future = batch.compiled().get(i);
+      CompiledRenderPipeline pipeline = finished(future);
+      if (pipeline == null) {
+        closeWhenDone(future);
+        continue;
+      }
+      try {
+        cache.insert(batch.keys().get(i), pipeline);
+        inserted++;
+      } catch (RuntimeException failure) {
+        Cbbg.LOGGER.warn("Could not keep a pipeline compiled ahead of use", failure);
+        pipeline.close();
+      }
     }
     Cbbg.LOGGER.info(
         "Compiled {} of {} float pipeline variants while resources loaded ({} ms after start)",
@@ -98,15 +103,46 @@ public final class FloatPipelineWarmUp {
         (System.nanoTime() - batch.startNanos()) / 1_000_000L);
   }
 
-  /** The variants of a reload that never reached the cache: close the ones that are finished. */
+  private static PipelineCache.@Nullable Key floatKey(PipelineCache.Key key, GpuFormat format) {
+    var subpass = FloatRenderPasses.floatSubpass(key.subpass(), format);
+    return subpass == null ? null : new PipelineCache.Key(key.pipeline(), subpass);
+  }
+
+  /** Starts one variant; one that cannot be started is logged and left to its first use. */
+  private static void schedule(
+      Batch batch,
+      PipelineCache.@Nullable Key key,
+      Set<PipelineCache.Key> seen,
+      PipelineBuilder builder,
+      ShaderSource shaderSource,
+      Executor background,
+      Executor main) {
+    if (key == null || !seen.add(key)) return;
+    try {
+      var future =
+          builder
+              .compilePipeline(key.pipeline(), key.subpass(), shaderSource, background)
+              .thenApplyAsync(stage -> Optional.ofNullable(stage.finishCompile()), main);
+      batch.keys().add(key);
+      batch.compiled().add(future);
+    } catch (RuntimeException failure) {
+      Cbbg.LOGGER.warn("Could not start compiling {} ahead of use", key.pipeline(), failure);
+    }
+  }
+
+  /** The variants of a reload that never reached the cache are closed as they finish. */
   private static void discardPending() {
     Batch batch = pending;
     pending = null;
     if (batch == null) return;
     for (var future : batch.compiled()) {
-      CompiledRenderPipeline pipeline = finished(future);
-      if (pipeline != null) pipeline.close();
+      closeWhenDone(future);
     }
+  }
+
+  private static void closeWhenDone(CompletableFuture<Optional<CompiledRenderPipeline>> future) {
+    if (future.isDone()) return;
+    var unused = future.thenAccept(pipeline -> pipeline.ifPresent(CompiledRenderPipeline::close));
   }
 
   private static @Nullable CompiledRenderPipeline finished(
