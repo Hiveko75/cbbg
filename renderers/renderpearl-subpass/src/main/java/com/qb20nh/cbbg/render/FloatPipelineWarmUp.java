@@ -141,8 +141,7 @@ public final class FloatPipelineWarmUp {
   }
 
   private static void closeWhenDone(CompletableFuture<Optional<CompiledRenderPipeline>> future) {
-    if (future.isDone()) return;
-    var unused = future.thenAccept(pipeline -> pipeline.ifPresent(CompiledRenderPipeline::close));
+    var _ = future.thenAccept(pipeline -> pipeline.ifPresent(CompiledRenderPipeline::close));
   }
 
   private static @Nullable CompiledRenderPipeline finished(
