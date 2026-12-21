@@ -6,6 +6,7 @@
   "client": [
     "PipelineCacheMixin",
     "ShaderManagerMixin",
+    "LevelRendererMixin",
     "FrontendRenderPassMixin",
     "FrontendCommandEncoderMixin",
     "RenderPassDescriptorBuilderMixin",
