@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /** Matches RenderPearl's layouts and pipelines to CBBG's float attachments. */
 @NullMarked
@@ -54,12 +55,32 @@ public final class FloatRenderPasses {
       }
     }
     if (changed == null) return descriptor;
-    var layout =
-        LAYOUTS
-            .computeIfAbsent(original, ignored -> new HashMap<>())
-            .computeIfAbsent(List.copyOf(changed), formats -> withFormats(original, formats));
     return new RenderPassDescriptor(
-        descriptor.label(), layout, attachments, descriptor.renderArea());
+        descriptor.label(), variant(original, changed), attachments, descriptor.renderArea());
+  }
+
+  /**
+   * The subpass a pass to float attachments uses in place of this one, or null when the layout has
+   * no 8-bit attachment to replace. Every 8-bit attachment of the game's own layouts is the colour
+   * picture, so this is the layout {@link #forAttachments} arrives at for a float main target.
+   */
+  public static @Nullable Subpass floatSubpass(Subpass subpass, GpuFormat floatFormat) {
+    var original = subpass.renderPassLayout();
+    var expected = original.attachmentFormats();
+    List<GpuFormat> changed = null;
+    for (int i = 0; i < expected.size(); i++) {
+      if (isFloatReplacement(expected.get(i), floatFormat)) {
+        if (changed == null) changed = new ArrayList<>(expected);
+        changed.set(i, floatFormat);
+      }
+    }
+    return changed == null ? null : variant(original, changed).subpass(subpass.index());
+  }
+
+  private static RenderPassLayout variant(RenderPassLayout original, List<GpuFormat> changed) {
+    return LAYOUTS
+        .computeIfAbsent(original, ignored -> new HashMap<>())
+        .computeIfAbsent(List.copyOf(changed), formats -> withFormats(original, formats));
   }
 
   public static boolean isFloatReplacement(GpuFormat expected, GpuFormat actual) {
