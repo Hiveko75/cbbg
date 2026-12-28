@@ -2,9 +2,12 @@ package com.qb20nh.cbbg.render;
 
 import com.mojang.blaze3d.pipeline.PipelineBuilder;
 import com.mojang.blaze3d.pipeline.PipelineCache;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.ShaderSource;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout.Subpass;
 import com.qb20nh.cbbg.Cbbg;
 import com.qb20nh.cbbg.CbbgClient;
 import com.qb20nh.cbbg.config.CbbgConfig;
@@ -16,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -31,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The reload waits for this work, so it stays behind the loading screen. Nothing here can fail
  * the reload: a variant that cannot be scheduled or compiled is left out and is compiled on first
- * use as before. Pipelines the game does not compile at load are not covered. {@code
+ * use as before. Dynamic pipelines can opt in via the public warm-up API. {@code
  * -Dcbbg.floatPipelineWarmUp=false} switches this off, to compare.
  */
 @NullMarked
@@ -149,6 +153,28 @@ public final class FloatPipelineWarmUp {
     // finishCompile gives null for a pipeline that failed to compile, as for the game's own.
     if (!future.isDone() || future.isCompletedExceptionally()) return null;
     return future.join().orElse(null);
+  }
+
+  /** For caller-owned dynamic pipelines only. No pending batch or extra compiled objects to retain. */
+  public static boolean warmDynamic(RenderPipeline pipeline, Subpass base) {
+    if (!ENABLED) return false;
+    try {
+      if (!CbbgClient.isEnabled()) return false;
+      GpuFormat format = mainFloatFormat();
+      // The title screen can still be 8-bit before entering a float world. Prefer the
+      // effective mode, then accept an already live 16- or 32-bit main target.
+      if (format == null) {
+        var texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture();
+        if (texture == null) return false;
+        format = texture.getFormat();
+        if (format != GpuFormat.RGBA16_FLOAT && format != GpuFormat.RGBA32_FLOAT) return false;
+      }
+      var pass = FloatRenderPasses.floatSubpass(base, format);
+      return pass != null && RenderSystem.getCompiledPipelineNullable(pipeline, pass) != null;
+    } catch (RuntimeException | LinkageError failure) {
+      Cbbg.LOGGER.warn("Skipping optional float pipeline warm-up", failure);
+      return false;
+    }
   }
 
   /** The format {@link FloatAttachments} gives a main colour texture now, or null for 8 bit. */
