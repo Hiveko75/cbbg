@@ -1,4 +1,4 @@
-package com.qb20nh.cbbg.api;
+package com.qb20nh.cbbg.compat;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
