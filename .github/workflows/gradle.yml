@@ -1,6 +1,7 @@
 name: Java CI with Gradle
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -30,7 +31,8 @@ jobs:
       - name: Select catalog targets
         id: targets
         env:
-          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # A manual run has no comparison base. selectChecks uses zero for all targets.
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before || '0000000000000000000000000000000000000000' }}
         run: |
           mkdir -p build
           ./gradlew --no-daemon "-Pbase=$BASE_COMMIT" \
@@ -167,7 +169,8 @@ jobs:
 
   build:
     needs: selection
-    if: needs.selection.outputs.build == 'true'
+    # ciCheck packages the mod and its test drivers.
+    if: github.event_name == 'workflow_dispatch' && needs.selection.outputs.build == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
