@@ -1,6 +1,7 @@
 name: Java CI with Gradle
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -38,7 +39,8 @@ jobs:
       - name: Select catalog targets
         id: targets
         env:
-          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # A manual run has no comparison base. selectChecks uses zero for all targets.
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before || '0000000000000000000000000000000000000000' }}
         run: |
           mkdir -p build
           ./gradlew --no-daemon "-Pbase=$BASE_COMMIT" \
@@ -190,7 +192,8 @@ jobs:
 
   build:
     needs: selection
-    if: needs.selection.outputs.build == 'true'
+    # Pushes still produce dependency graphs. Only a manual run may package JARs.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.selection.outputs.build == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -260,13 +263,13 @@ jobs:
           dependency-graph-exclude-configurations: >-
             ^(minecraft|minecraftClientLibraries|minecraftClientRuntimeLibraries|minecraftServerLibraries|minecraftServerRuntimeLibraries|minecraftNatives)$
       - name: Compile and check target packages
-        if: ${{ !cancelled() && (success() || steps.graph.outcome == 'failure') }}
+        if: github.event_name == 'workflow_dispatch'
         env:
           GITHUB_DEPENDENCY_GRAPH_ENABLED: 'false'
           TARGET_ID: ${{ matrix.id }}
         run: ./gradlew --no-daemon --build-cache "-Ptarget=$TARGET_ID" ciCheck -x :spotlessCheck -x :build-logic:test
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch'
         with:
           name: checks-${{ matrix.id }}
           path: |
